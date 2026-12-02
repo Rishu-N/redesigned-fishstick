@@ -1,0 +1,33 @@
+[project]
+name = "openrouter-model-router"
+version = "0.1.0"
+description = "MCP + REST model router over OpenRouter, for offloading light work from Claude"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.165",
+  "uvicorn[standard]>=0.55",
+  "httpx>=0.29",
+  "mcp>=2.3,<3",
+  "cryptography>=51",
+]
+
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.setuptools.package-data]
+app = ["static/*"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.25"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"

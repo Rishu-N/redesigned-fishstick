@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Router Admin</title>
+<link rel="stylesheet" href="/admin/app.css">
+</head>
+<body>
+<header><h1>Model Router</h1><span id="status" class="muted"></span><button id="logout" class="ghost" hidden>Sign out</button></header>
+
+<section id="login" class="card" hidden>
+  <h2>Sign in</h2>
+  <form id="login-form" class="row">
+    <input id="token" type="password" autocomplete="current-password" placeholder="ADMIN_TOKEN" required>
+    <button type="submit">Sign in</button>
+  </form>
+</section>
+
+<main id="app" hidden>
+  <section class="card">
+    <h2>Spend</h2>
+    <table id="budget"><thead><tr><th>Period</th><th class="num">Spent</th><th class="num">Limit</th><th class="num">Used</th><th>Resets (UTC)</th></tr></thead><tbody></tbody></table>
+  </section>
+  <section class="card">
+    <div class="row between">
+      <h2>Enabled models <span id="count" class="muted"></span></h2>
+      <button id="save">Save</button>
+    </div>
+    <p class="muted">The <b>default</b> is used by the <code>delegate</code> tool when Claude doesn't name a model.</p>
+    <div class="table-wrap"><table id="models">
+      <thead><tr><th>Default</th><th>Model</th><th>Role</th><th class="num">$ in/1M</th><th class="num">$ out/1M</th><th class="num">tok/s</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <h2>Add a model</h2>
+    <form id="search-form" class="row wrap">
+      <input id="q" placeholder="Search OpenRouter, e.g. qwen flash" autocomplete="off">
+      <button type="submit">Search</button>
+    </form>
+    <div class="table-wrap"><table id="results">
+      <thead><tr><th>Model</th><th>Modalities</th><th class="num">$ in/1M</th><th class="num">$ out/1M</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <h2>API keys</h2>
+    <form id="key-form" class="row">
+      <input id="key-name" placeholder="Key name, e.g. claude-code" maxlength="64" required>
+      <label class="check"><input id="key-admin" type="checkbox"> admin (can manage models via MCP)</label>
+      <button type="submit">Create key</button>
+    </form>
+    <pre id="new-key" hidden></pre>
+    <div class="table-wrap"><table id="keys">
+      <thead><tr><th>Name</th><th>ID</th><th>Created</th><th class="num">Spent today</th><th>Status</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <h2>Connect Claude Code</h2>
+    <pre id="claude-cmd"></pre>
+  </section>
+</main>
+<script src="/admin/app.js"></script>
+</body>
+</html>

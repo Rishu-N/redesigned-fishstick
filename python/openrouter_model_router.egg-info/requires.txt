@@ -1,0 +1,5 @@
+fastapi>=0.165
+uvicorn[standard]>=0.55
+httpx>=0.29
+mcp<3,>=2.3
+cryptography>=51

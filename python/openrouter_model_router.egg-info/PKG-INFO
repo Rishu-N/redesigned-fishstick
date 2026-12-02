@@ -1,0 +1,10 @@
+Metadata-Version: 2.4
+Name: openrouter-model-router
+Version: 0.1.0
+Summary: MCP + REST model router over OpenRouter, for offloading light work from Claude
+Requires-Python: >=3.12
+Requires-Dist: fastapi>=0.165
+Requires-Dist: uvicorn[standard]>=0.55
+Requires-Dist: httpx>=0.29
+Requires-Dist: mcp<3,>=2.3
+Requires-Dist: cryptography>=51

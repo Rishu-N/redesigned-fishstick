@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/
+# Local data and secrets: never commit
+*.db
+*.db-*
+.env
+.env.*
+python/secrets/
+python/data/
+python/fly.toml
+deploy/oracle/secrets/
+deploy/oracle/data/
+deploy/oracle/.env
+deploy/fly/secrets/
+deploy/fly/app.env
+experimental/data/
+# TypeScript Worker (typescript-worker branch)
+node_modules/
+.wrangler/
+.dev.vars

@@ -1,0 +1,26 @@
+
+:root{--bg:#f7f7f5;--card:#fff;--fg:#1d1d1b;--muted:#6b6b66;--line:#e4e3de;--accent:#c96442;--accent-fg:#fff;--warn:#fff6e5;--danger:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1b19;--card:#252523;--fg:#ecebe6;--muted:#a09f99;--line:#3a3a37;--accent:#d97757;--warn:#3a3020;--danger:#f2b8b5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:0 16px 48px}
+header{display:flex;align-items:baseline;gap:12px;max-width:1200px;margin:24px auto 8px}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;max-width:1200px;margin:16px auto}
+.muted{color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center}.wrap{flex-wrap:wrap}.between{justify-content:space-between;flex-wrap:wrap}
+input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+input[type=password],#q,#key-name{min-width:240px}
+button{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);cursor:pointer}
+button.ghost{background:transparent;color:var(--fg);border-color:var(--line)}
+button.danger{background:transparent;color:var(--danger);border-color:var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.check{display:flex;gap:4px;align-items:center}
+.table-wrap{overflow-x:auto;margin-top:8px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+td.role input{width:100%;min-width:220px}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border:1px solid var(--line);border-radius:999px;margin-right:4px}
+pre,.notice{background:var(--warn);border-radius:6px;padding:10px;overflow-x:auto;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;white-space:pre-wrap;word-break:break-all}
+.dirty #save{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
