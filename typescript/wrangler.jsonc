@@ -1,0 +1,39 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "openrouter-model-router",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // Refresh the model catalog (pricing + live throughput) every 15 minutes.
+  "triggers": { "crons": ["*/15 * * * *"] },
+
+  // API keys (stored as SHA-256 hashes only) + cached catalog.
+  // Create with: npx wrangler kv namespace create KV  -> paste the id here.
+  "kv_namespaces": [{ "binding": "KV", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+
+  // Durable Object used for exact per-IP auth-failure throttling (1 attempt / 5s).
+  "durable_objects": {
+    "bindings": [{ "name": "AUTH_GUARD", "class_name": "AuthGuard" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AuthGuard"] }],
+
+  // Per-API-key request limit (Workers Rate Limiting binding, free).
+  "ratelimits": [
+    { "name": "KEY_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+  ],
+
+  "vars": {
+    // Comma-separated browser origins allowed to call the API. Empty = no CORS.
+    "ALLOWED_ORIGINS": "",
+    // Hard cap on max_tokens forwarded to OpenRouter, to protect your credits.
+    "MAX_TOKENS_CAP": "4096",
+    // "true" lets keys call any OpenRouter model; "false" restricts to the shortlist.
+    "ALLOW_ALL_MODELS": "false",
+    // Optional override of the curated shortlist (comma-separated model ids).
+    "SHORTLIST": ""
+  }
+  // Secrets (set with `npx wrangler secret put <NAME>`):
+  //   OPENROUTER_API_KEY  - your OpenRouter key
+}

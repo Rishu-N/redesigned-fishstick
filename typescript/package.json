@@ -1,0 +1,27 @@
+{
+  "name": "openrouter-model-router",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types --strict-vars=false",
+    "typecheck": "tsc --noEmit",
+    "create-key": "node scripts/create-key.mjs"
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "4.1.7",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "hono": "4.13.23",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "wrangler": "4.170.0"
+  },
+  "allowScripts": {
+    "workerd@1.20261129.1": true,
+    "esbuild@0.28.2": true
+  }
+}
