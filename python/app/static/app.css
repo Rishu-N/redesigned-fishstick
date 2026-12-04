@@ -77,7 +77,9 @@ aside section + section { margin-top: 28px; padding-top: 24px; border-top: 1px s
 
 /* A line: a name, then its figures in columns. Used for models, search results and providers. */
 .line { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: 66px; gap: 0 10px; align-items: center; padding: 10px 0; }
-#models .line { grid-template-columns: minmax(0, 1fr) 96px; padding-right: 30px; }
+/* Side padding for the hover highlight. The margin keeps the text lined up with the heading above. */
+#models { margin-inline: -16px; }
+#models .line { grid-template-columns: minmax(0, 1fr) 96px; padding-inline: 16px 44px; }
 .stat { text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stat i { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .head { color: var(--muted); font-size: 12px; padding-block: 4px; border-bottom: 1px solid var(--line); }
@@ -93,10 +95,10 @@ aside section + section { margin-top: 28px; padding-top: 24px; border-top: 1px s
 .model { border-bottom: 1px solid var(--line); }
 .model summary { position: relative; list-style: none; }
 .model summary::-webkit-details-marker { display: none; }
-.model summary::after { content: ""; position: absolute; right: 4px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.model summary::after { content: ""; position: absolute; right: 18px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .model[open] summary::after { transform: rotate(225deg); margin-top: -2px; }
 .model summary:hover { background: var(--sunken); }
-.edit { padding: 4px 0 20px; }
+.edit { padding: 4px 16px 20px; }
 .edit > * { margin-bottom: 12px; }
 .edit .danger { margin-left: auto; }
 .traits { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 24px; }
