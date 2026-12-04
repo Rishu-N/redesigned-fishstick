@@ -6,11 +6,7 @@ saves. Instead the `transcribe_audio` tool hands out a one-time upload ticket, a
 
 from __future__ import annotations
 
-import hashlib
 import json
-import secrets
-import time
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
@@ -23,9 +19,6 @@ if TYPE_CHECKING:
     from .main import AppState
 
 MAX_BYTES = 25 * 1024 * 1024  # OpenRouter's upload limit
-TICKET_PREFIX = "upl_"
-TICKET_TTL = 600
-MAX_TICKETS = 200
 FORMATS = {"wav": "audio/wav", "mp3": "audio/mpeg", "flac": "audio/flac", "m4a": "audio/mp4", "mp4": "audio/mp4",
            "ogg": "audio/ogg", "opus": "audio/ogg", "webm": "audio/webm", "aac": "audio/aac"}
 UNCOMPRESSED = {"wav"}
@@ -41,14 +34,6 @@ class Transcript(BaseModel):
     cost_usd: float | None = None
 
 
-@dataclass(frozen=True)
-class Ticket:
-    kid: str
-    model: str
-    language: str | None
-    expires: float
-
-
 def estimate_usd(model: ModelInfo, size: int, ext: str) -> float:
     """Expected cost from file size: ~256 kbit/s for WAV, ~64 kbit/s for compressed audio."""
     hours = size * 8 / (256_000 if ext in UNCOMPRESSED else 64_000) / 3600
@@ -59,30 +44,7 @@ def estimate_usd(model: ModelInfo, size: int, ext: str) -> float:
 class Transcriber:
     def __init__(self, state: AppState):
         self.state = state
-        self._tickets: dict[str, Ticket] = {}  # keyed by SHA-256, so a memory dump holds no usable ticket
 
-    # ------------------------------------------------------------ one-time upload tickets
-    @staticmethod
-    def _digest(token: str) -> str:
-        return hashlib.sha256(token.encode()).hexdigest()
-
-    def issue(self, kid: str, model: str, language: str | None) -> str:
-        now = time.monotonic()
-        self._tickets = {k: t for k, t in self._tickets.items() if t.expires > now}
-        if len(self._tickets) >= MAX_TICKETS:
-            raise orx.ProxyError(429, "Too many pending uploads, try again later")
-        token = TICKET_PREFIX + secrets.token_urlsafe(32)
-        self._tickets[self._digest(token)] = Ticket(kid, model, language, now + TICKET_TTL)
-        return token
-
-    def redeem(self, token: str) -> Ticket | None:
-        """Single use. None when unknown, expired, or the API key behind it was revoked."""
-        ticket = self._tickets.pop(self._digest(token), None)
-        if ticket is None or ticket.expires <= time.monotonic() or self.state.db.get_key_mac(ticket.kid) is None:
-            return None
-        return ticket
-
-    # ------------------------------------------------------------ transcription
     async def pick(self, model_id: str | None) -> ModelInfo:
         """The requested model, or the cheapest enabled transcription model."""
         catalog = await self.state.catalog.get()

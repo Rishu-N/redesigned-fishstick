@@ -115,3 +115,11 @@ def test_reference_cost():
                      output_per_mtok=15.0, tools=False, reasoning=False, created=0)])
     assert router.reference_cost(cat, "r", 1_000_000, 100_000) == pytest.approx(4.5)
     assert router.reference_cost(cat, "missing", 1, 1) is None
+
+
+def test_models_that_always_think_are_not_picked(catalog):
+    for m in catalog.shortlist:
+        if m.id == "mid/model":
+            m.capabilities.reasoning_mandatory = True
+    d = decide(catalog, "Summarise this", difficulty_hint="medium")
+    assert d.model != "mid/model" and "mid/model" in d.excluded

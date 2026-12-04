@@ -262,6 +262,8 @@ def route(catalog: Catalog, profile: RequestProfile, *, score_overrides: dict[st
             why = "meta-router"
         elif m.tier == "free" and not allow_free:
             why = "free tier excluded (rate limits, prompt logging)"
+        elif m.capabilities.reasoning_mandatory:
+            why = "always thinks at length, so answers are slow, costly and sometimes cut off"
         elif missing := [x for x in profile.input_modalities if x not in m.input_modalities]:
             why = f"cannot read {', '.join(missing)}"
         elif missing := [x for x in profile.output_modalities if x not in m.output_modalities]:

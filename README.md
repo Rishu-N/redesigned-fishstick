@@ -29,6 +29,7 @@ An MCP server (with a matching REST API) that lets **Claude hand light work to c
 | Path | What |
 |---|---|
 | [`python/`](python/) | The server: FastAPI + MCP SDK + SQLite. [Setup, config, API](python/README.md) |
+| [`skills/model-router/`](skills/model-router/) | Claude skill that teaches when and how to use the router. Share `skills/model-router.skill` |
 | [`deploy/fly/`](deploy/fly/) | Hosting on Fly.io, about $3.85 a month, inside the $5 free monthly usage. [Guide](deploy/fly/README.md) |
 
 ## Quick start

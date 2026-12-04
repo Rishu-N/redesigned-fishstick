@@ -36,6 +36,7 @@ from .security import (
     configure_logging,
 )
 from .service import ChatService
+from .tickets import Tickets
 from .traffic import TrafficGuard
 from .transcribe import Transcriber
 
@@ -55,6 +56,7 @@ class AppState:
     transcriber: Transcriber = field(init=False)
     media: MediaRunner = field(init=False)
     agents: AgentPool = field(init=False)
+    tickets: Tickets = field(init=False)
     describer: asyncio.Task | None = None
 
     def __post_init__(self) -> None:
@@ -62,6 +64,7 @@ class AppState:
         self.transcriber = Transcriber(self)
         self.media = MediaRunner(self)
         self.agents = AgentPool(self)
+        self.tickets = Tickets(self.db)
 
 
 def _error(status: int, message: str, retry_after: float | None = None) -> JSONResponse:
@@ -117,7 +120,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
-        json_response=True,
+        # Replies are event streams, not plain JSON: their keep-alive pings stop slow model calls from timing out.
+        json_response=False,
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
             allowed_hosts=[public.netloc, "127.0.0.1:*", "localhost:*"],

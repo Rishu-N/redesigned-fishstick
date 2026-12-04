@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 
@@ -113,8 +113,7 @@ async def transcriptions(request: Request):
     """Transcribe an uploaded audio file (multipart: file, model?, language?). Accepts an API key or a one-time upload
     ticket from the `transcribe_audio` MCP tool. Auth and size are checked before any of the body is read."""
     state = request.app.state.app
-    auth = request.headers.get("authorization") or ""
-    ticket = state.transcriber.redeem(auth[7:].strip()) if auth[7:].startswith(transcribe.TICKET_PREFIX) else None
+    ticket = state.tickets.redeem(request.headers.get("authorization"), "audio")
     kid = ticket.kid if ticket else require_key(request)
     length = request.headers.get("content-length") or ""
     if not length.isdigit():
@@ -125,9 +124,45 @@ async def transcriptions(request: Request):
         file = form.get("file")
         if not isinstance(file, UploadFile):
             raise orx.ProxyError(400, "Send the audio as a multipart field named 'file'")
-        model = ticket.model if ticket else str(form.get("model") or "auto")
-        language = ticket.language if ticket else (str(form.get("language") or "")[:8] or None)
+        model = ticket.data["model"] if ticket else str(form.get("model") or "auto")
+        language = ticket.data["language"] if ticket else (str(form.get("language") or "")[:8] or None)
         return await state.transcriber.run(kid, model, file, language)
+
+
+@router_api.post("/delegate")
+async def delegate_files(request: Request):
+    """Run a task over uploaded text files and return plain text. Used through the `delegate_file` MCP tool's command."""
+    state = request.app.state.app
+    ticket = state.tickets.redeem(request.headers.get("authorization"), "delegate")
+    if ticket is None:
+        require_key(request)  # also throttles guesses
+        raise orx.ProxyError(400, "Use the command from the delegate_file tool")
+    parts = []
+    async with request.form(max_files=10, max_fields=1) as form:
+        for file in form.getlist("file"):
+            try:
+                parts.append(f"### {file.filename}\n{(await file.read()).decode()}")
+            except (AttributeError, UnicodeDecodeError):
+                raise orx.ProxyError(415, "Only text files can be sent") from None
+    task = dict(ticket.data)
+    messages = router.messages_from(task["task"], "\n\n".join(parts) or None)
+    hints = {"task_hint": task["task_type"], "difficulty_hint": task["difficulty"]}
+    decision = None if task["model"] else await state.chat.plan_route(messages, ticket.kid, **hints)
+    if decision and (decision.model is None or not decision.clears_bar):
+        raise orx.ProxyError(422, "No enabled model is good enough for this task. Do it yourself, or name a model.")
+    system = "You handle a delegated task. Reply with only the finished content, ready to save to a file: no preamble or comments."
+    body = {"model": task["model"] or decision.model, "messages": [{"role": "system", "content": system}, *messages]}
+    model = (await state.catalog.get()).get(body["model"])
+    if model and model.capabilities.reasoning and not model.capabilities.reasoning_mandatory and task["difficulty"] != "hard":
+        body["reasoning"] = {"enabled": False}  # routine text work: thinking costs several times more than the answer
+    data = await state.chat.complete(ticket.kid, body, "delegate", task["task_type"], decision)
+    choice = (data.get("choices") or [{}])[0]
+    text = (choice.get("message") or {}).get("content")
+    if not text or not str(text).strip():
+        raise orx.ProxyError(502, "The model returned nothing. Do the task yourself instead of retrying.")
+    return PlainTextResponse(orx.untrusted(str(text)), headers={
+        "x-model": str(data.get("model") or body["model"]), "x-cost-usd": str((data.get("usage") or {}).get("cost")),
+        "x-cut-short": "yes" if choice.get("finish_reason") == "length" else "no"})
 
 
 class RunBody(BaseModel):

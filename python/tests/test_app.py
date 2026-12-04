@@ -1,6 +1,7 @@
 """End-to-end through the real app, with OpenRouter replaced by a fake transport."""
 
 import asyncio
+import json
 import time
 from dataclasses import replace
 
@@ -84,6 +85,10 @@ def collect(client, r):
     return client.get(f"/admin/api/playground/{r.json()['job']}").json()
 
 
+def mcp_result(r):
+    return next(json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: {"))["result"]
+
+
 def kid_of(key):
     return key[4:15]  # ork_<11 characters>_<secret>; either part may contain "_"
 
@@ -130,13 +135,31 @@ def test_ticket_is_single_use_and_dies_with_its_key(make):
     with make() as client:
         save_models(client, CHAT, STT)
         kid = kid_of(new_key(client))
-        transcriber = client.app.state.app.transcriber
-        ticket = transcriber.issue(kid, STT, "en")
+        tickets = client.app.state.app.tickets
+        ticket = tickets.issue(kid, "audio", model=STT, language="en")
         assert upload(client, ticket).status_code == 200
         assert upload(client, ticket).status_code == 401
-        ticket = transcriber.issue(kid, STT, None)
+        assert tickets.redeem(f"Bearer {tickets.issue(kid, 'delegate')}", "audio") is None  # wrong purpose
+        ticket = tickets.issue(kid, "audio", model=STT, language=None)
         client.app.state.app.db.revoke_key(kid)
-        assert transcriber.redeem(ticket) is None
+        assert tickets.redeem(f"Bearer {ticket}", "audio") is None
+
+
+def test_files_go_straight_to_the_cheap_model(make, sent):
+    with make() as client:
+        save_models(client, CHAT)
+        kid = kid_of(new_key(client))
+
+        def run(*files, **kw):
+            data = {"task": "Summarise", "model": CHAT, "task_type": None, "difficulty": None} | kw
+            token = client.app.state.app.tickets.issue(kid, "delegate", **data)
+            return client.post("/v1/delegate", headers={"authorization": f"Bearer {token}"}, files=[("file", f) for f in files])
+
+        assert run(("a.txt", b"hi"), ("b.txt", b"there")).status_code == 502  # the fake model only calls tools
+        assert b"### a.txt" in sent[0] and b"there" in sent[0]
+        assert run(("a.bin", b"\xff\xfe\x00")).status_code == 415
+        assert run(("a.txt", b"x" * 500_000)).status_code == 413
+        assert client.post("/v1/delegate", headers={"authorization": "Bearer upl_guess"}).status_code == 401
 
 
 async def test_needs_an_enabled_model(make):
@@ -230,7 +253,7 @@ def test_mcp_always_names_the_default_model_and_capabilities(make):
         def rpc(method, **params):
             r = client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
             assert r.status_code == 200, r.text
-            return r.json()["result"]
+            return mcp_result(r)
 
         hello = rpc("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "t", "version": "1"})
         assert f"Default model: {CHAT}" in hello["instructions"]
@@ -278,8 +301,8 @@ def test_over_budget_keys_can_still_use_free_tools(make):
         key = new_key(client)
         client.app.state.app.db.record_usage(kid_of(key), 0, 99)
         headers = {"authorization": f"Bearer {key}", "accept": "application/json, text/event-stream"}
-        call = lambda name, args: client.post("/mcp", headers=headers, json={  # noqa: E731
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}).json()["result"]
+        call = lambda name, args: mcp_result(client.post("/mcp", headers=headers, json={  # noqa: E731
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}))
         assert not call("get_budget", {}).get("isError")
         blocked = call("chat", {"model": CHAT, "messages": [{"role": "user", "content": "hi"}]})
         assert blocked["isError"] and "daily budget" in blocked["content"][0]["text"]

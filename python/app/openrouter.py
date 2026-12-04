@@ -65,7 +65,7 @@ def make_http_client(settings: Settings) -> httpx.AsyncClient:
             "Authorization": f"Bearer {settings.openrouter_api_key.get_secret_value()}",
             "X-Title": "openrouter-model-router",
         },
-        timeout=httpx.Timeout(120, connect=10),
+        timeout=httpx.Timeout(300, connect=10),  # long answers take minutes
         follow_redirects=False,
         trust_env=False,  # ignore proxy env vars that could redirect our key elsewhere
     )
@@ -146,9 +146,10 @@ def sanitize(body: Any, settings: Settings, catalog: Catalog) -> tuple[dict, Mod
     requested = clean.get("max_tokens")
     cap = settings.max_tokens_cap
     clean["max_tokens"] = min(requested, cap) if isinstance(requested, int) and requested > 0 else cap
-    if isinstance(clean.get("reasoning"), dict):  # only allow choosing effort, not unbounded reasoning budgets
+    if isinstance(clean.get("reasoning"), dict):  # only an effort level or "off", not unbounded reasoning budgets
         effort = clean["reasoning"].get("effort")
-        clean["reasoning"] = {"effort": effort} if effort in ("low", "medium", "high") else {}
+        off = clean["reasoning"].get("enabled") is False
+        clean["reasoning"] = {"enabled": False} if off else {"effort": effort} if effort in ("low", "medium", "high") else {}
     clean["n"] = 1
     if only := allowed_providers(model, body.get("provider")):
         clean["provider"] = {"only": only}

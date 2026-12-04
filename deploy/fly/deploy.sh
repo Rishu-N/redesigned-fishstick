@@ -2,6 +2,7 @@
 # Deploy (or update) the model router on Fly.io. Run from your Mac; safe to re-run for every update.
 # Usage: deploy/fly/deploy.sh [--new-key]     (--new-key replaces the stored OpenRouter key)
 set -euo pipefail
+trap 'echo "✖ Deploy failed at line $LINENO. The server still runs the previous version. Run this again."' ERR
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 umask 077
@@ -77,9 +78,10 @@ cd "$root/python"
 url="https://$APP.fly.dev"
 say "Checking $url/health"
 for _ in $(seq 1 20); do
-  curl -fsS -m 5 "$url/health" >/dev/null 2>&1 && { echo "Healthy."; break; }
+  curl -fsS -m 5 "$url/health" >/dev/null 2>&1 && { healthy=1; echo "Healthy."; break; }
   sleep 3
 done
+[[ -n "${healthy:-}" ]] || { echo "✖ The server isn't answering. See: fly logs -a $APP"; exit 1; }
 
 say "Done"
 cat <<MSG
