@@ -178,20 +178,21 @@ class Charge:
     """Takes the estimated cost out of the budget before a call, then corrects it. Checking first and recording afterwards
     would let parallel calls overspend, and would miss calls that are cancelled or time out but still get billed."""
 
-    def __init__(self, db: Database, settings: Settings, kid: str, estimate: float):
+    def __init__(self, db: Database, settings: Settings, kid: str, estimate: float, model: str):
         check_budget(db, settings, kid, estimate)
-        db.record_usage(kid, 0, estimate)
-        self._db, self._kid, self.estimate = db, kid, estimate
+        db.record_usage(kid, 0, estimate, model=model)
+        self._db, self._kid, self._model, self.estimate = db, kid, model, estimate
 
     def settle(self, usage: dict | None) -> None:
         usage = usage or {}
         cost = usage.get("cost")
         cost = float(cost) if isinstance(cost, int | float) and math.isfinite(cost) else self.estimate
-        self._db.record_usage(self._kid, int(usage.get("total_tokens") or 0), cost - self.estimate, requests=0)
+        self._db.record_usage(self._kid, int(usage.get("total_tokens") or 0), cost - self.estimate, requests=0,
+                              model=self._model)
 
     def failed(self, error: ProxyError) -> None:
         if error.status != 504:  # a call that timed out may still be billed
-            self._db.record_usage(self._kid, 0, -self.estimate, requests=0)
+            self._db.record_usage(self._kid, 0, -self.estimate, requests=0, model=self._model)
 
 
 # ---------------------------------------------------------------- calls

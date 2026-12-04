@@ -82,7 +82,7 @@ class ChatService:
         )
         if decision is not None:
             record.routed, record.route_task, record.route_difficulty = 1, decision.profile.task, decision.profile.difficulty
-        return clean, orx.Charge(s.db, s.settings, kid, estimate), record
+        return clean, orx.Charge(s.db, s.settings, kid, estimate, clean["model"]), record
 
     async def _reference_cost(self, record: telemetry.RequestRecord) -> None:
         if record.status == 200 and record.prompt_tokens is not None and record.completion_tokens is not None:

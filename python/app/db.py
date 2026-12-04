@@ -35,6 +35,14 @@ CREATE TABLE IF NOT EXISTS usage (
     usd      REAL NOT NULL DEFAULT 0,
     PRIMARY KEY (kid, day)
 );
+CREATE TABLE IF NOT EXISTS model_usage (
+    day      TEXT NOT NULL,
+    model    TEXT NOT NULL,
+    requests INTEGER NOT NULL DEFAULT 0,
+    tokens   INTEGER NOT NULL DEFAULT 0,
+    usd      REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, model)
+);
 CREATE TABLE IF NOT EXISTS admin_sessions (
     sid_mac    TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
@@ -107,6 +115,16 @@ class Database:
             existing = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
             if column not in existing:
                 self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        # Spend per model was added later: take it from the request log, and put what the log doesn't cover under "other".
+        if not self._conn.execute("SELECT 1 FROM model_usage LIMIT 1").fetchone():
+            self._conn.executescript("""
+                INSERT INTO model_usage SELECT date(at_ms / 1000, 'unixepoch') AS day, model_id, COUNT(*),
+                    COALESCE(SUM(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)), 0), COALESCE(SUM(cost_usd), 0)
+                    FROM request_log WHERE status = 200 GROUP BY day, model_id;
+                INSERT INTO model_usage SELECT u.day, 'other', 0, 0, SUM(u.usd) - COALESCE(
+                    (SELECT SUM(usd) FROM model_usage m WHERE m.day = u.day), 0) AS rest
+                    FROM usage u GROUP BY u.day HAVING rest > 0.0001;
+            """)
 
     def close(self) -> None:
         self._conn.close()
@@ -169,13 +187,22 @@ class Database:
         rows = self._exec("SELECT usd FROM usage WHERE kid = ? AND day = ?", (kid, today()))
         return rows[0]["usd"] if rows else 0.0
 
-    def record_usage(self, kid: str, tokens: int, usd: float, requests: int = 1) -> None:
+    def record_usage(self, kid: str, tokens: int, usd: float, requests: int = 1, model: str = "other") -> None:
         self._exec(
             """INSERT INTO usage (kid, day, requests, tokens, usd) VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(kid, day) DO UPDATE SET requests = requests + excluded.requests,
                tokens = tokens + excluded.tokens, usd = usd + excluded.usd""",
             (kid, today(), requests, tokens, usd),
         )
+        self._exec(
+            """INSERT INTO model_usage (day, model, requests, tokens, usd) VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(day, model) DO UPDATE SET requests = requests + excluded.requests,
+               tokens = tokens + excluded.tokens, usd = usd + excluded.usd""",
+            (today(), model, requests, tokens, usd),
+        )
+
+    def model_usage(self) -> list[sqlite3.Row]:
+        return self._exec("SELECT day, model, requests, tokens, usd FROM model_usage ORDER BY day, model")
 
     def spend(self, kid: str | None, start_day: str, end_day: str) -> dict:
         """Totals for one key (or all keys when kid is None) over [start_day, end_day] (YYYY-MM-DD, inclusive)."""

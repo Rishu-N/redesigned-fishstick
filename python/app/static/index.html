@@ -13,7 +13,7 @@
     <path d="M3 12h6M9 12c5 0 4-7 9-7h3M9 12h12M9 12c5 0 4 7 9 7h3"/>
   </svg>
   <h1>Model Router</h1>
-  <nav id="tabs" aria-label="Pages" hidden><a href="#models">Models</a><a href="#playground">Playground</a></nav>
+  <nav id="tabs" aria-label="Pages" hidden><a href="#models">Models</a><a href="#playground">Playground</a><a href="#dashboard">Dashboard</a></nav>
   <button type="button" id="logout" class="plain" hidden>Sign out</button>
 </header>
 <div id="toast" role="status"></div>
@@ -30,6 +30,17 @@
 </section>
 
 <main id="app" hidden>
+<div id="tab-dashboard" hidden>
+  <div class="row between">
+    <h2>Spending by model</h2>
+    <div id="by" class="segments" role="group" aria-label="Show by"></div>
+  </div>
+  <p id="dash-total"></p>
+  <div id="chart" class="chart"></div>
+  <div id="legend" class="legend"></div>
+  <div id="by-model"></div>
+  <details id="by-period"><summary class="muted">Show every figure as a table</summary><div class="scroll"></div></details>
+</div>
 <div id="tab-models">
   <section id="enabled">
     <div class="row between">

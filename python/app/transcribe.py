@@ -79,7 +79,7 @@ class Transcriber:
         if cap > 0 and estimate > cap:
             raise orx.ProxyError(429, f"This file could cost about ${estimate:.2f}, above the per-request cap of "
                                       f"${cap:.2f}. Split it or use a cheaper model.")
-        charge = orx.Charge(s.db, s.settings, kid, estimate)
+        charge = orx.Charge(s.db, s.settings, kid, estimate, model.id)
 
         form = {"model": model.id, "response_format": "json"}
         if language:

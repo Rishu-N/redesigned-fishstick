@@ -12,7 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import budgets, router, telemetry, tickets, transcribe
+from . import budgets, router, spending, telemetry, tickets, transcribe
 from . import openrouter as orx
 from .admin import load_config, save_config
 from .agents import AgentReport
@@ -173,6 +173,10 @@ class FileDelegation(Reply):
     expires_in_seconds: int = tickets.TTL
     note: str = ("Repeat -F 'file=@...' for up to 10 text files, or remove it if there's no input. The answer is saved to the -o path: "
                  "check a sample of it instead of reading it all. If the status isn't 200, that file holds the error.")
+
+
+class SpendingReport(Reply, spending.Spending):
+    pass
 
 
 class AgentTask(BaseModel):
@@ -591,6 +595,11 @@ def build_mcp(state) -> MCPServer:
                 raise ToolError(f"Enable {id} first")
             model.scores = {**model.scores, **scores}
         return await _update(mutate, f"Updated scores for {id}")
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_spending(by: spending.By = "month") -> SpendingReport:
+        """What the whole server has spent on each model, by day (last 30), week (12), month (12) or year (5)."""
+        return SpendingReport(**spending.report(state.db, by).model_dump())
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_budget() -> BudgetStatus:

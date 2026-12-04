@@ -97,7 +97,7 @@ class MediaRunner:
         if enforce_cap and 0 < cap < kind.assumed_usd:
             raise orx.ProxyError(429, f"A {model.kind} request can cost more than the per-request cap of ${cap:.2f}. "
                                       "Run it from the admin page's playground.")
-        charge = orx.Charge(s.db, s.settings, kid, kind.assumed_usd)
+        charge = orx.Charge(s.db, s.settings, kid, kind.assumed_usd, model.id)
         try:
             async with s.auth.global_concurrency, s.auth.concurrency(kid):
                 r = await orx.request(s.http, "POST", kind.path, json=body)

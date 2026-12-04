@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
 
-from . import budgets, describe
+from . import budgets, describe, spending
 from . import openrouter as orx
 from .crypto import constant_time_equals
 from .security import FailureThrottle, client_ip, is_admin_network
@@ -194,6 +194,11 @@ async def search(request: Request, _: Admin, q: str = "", output_modality: str =
             and (not output_modality or output_modality in m.output_modalities)]
     hits.sort(key=lambda m: -m.created)
     return {"total": len(hits), "results": [m.model_dump() for m in hits[:100]]}
+
+
+@router.get("/api/spending")
+async def spending_report(request: Request, _: Admin, by: spending.By = "day"):
+    return spending.report(_state(request).db, by)
 
 
 @router.get("/api/providers")

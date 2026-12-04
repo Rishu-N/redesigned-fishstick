@@ -2,12 +2,14 @@
   color-scheme: light dark;
   --bg: #fff; --sunken: #f3f6f4; --fg: #16201b; --muted: #5a6761; --line: #dce3df; --edge: #b4c0ba;
   --accent: #0d6848; --accent-fg: #fff; --soft: #e2f0e9; --warn: #7d5200; --warn-bg: #fcf0d6; --danger: #b3261e;
+  --c0: #9aa5a0; --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100; --c5: #e87ba4; --c6: #008300;
   --bar: 56px; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #131715; --sunken: #1c221f; --fg: #e5ebe8; --muted: #98a59f; --line: #2b332f; --edge: #4a5650;
     --accent: #63c39a; --accent-fg: #08160f; --soft: #1d3329; --warn: #ecc274; --warn-bg: #342a15; --danger: #f3a49d;
+    --c0: #6d7a74; --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; --c5: #d55181; --c6: #0ca30c;
   }
 }
 
@@ -166,6 +168,37 @@ progress { display: block; width: 100%; height: 4px; margin: 4px 0; accent-color
 #pg-text { min-height: 66px; max-height: 40vh; }
 #pg-total { margin-left: auto; font-size: 13px; }
 
+/* Dashboard */
+#tab-dashboard { max-width: 1080px; margin: 0 auto; padding: 28px 24px 64px; }
+#dash-total strong { font-size: 32px; font-weight: 650; letter-spacing: -.02em; }
+.segments { display: flex; gap: 22px; } /* the gap fits a button's loading symbol */
+.segments [aria-pressed=true] { background: var(--soft); border-color: var(--accent); color: var(--accent); }
+.c0 { background: var(--c0); } .c1 { background: var(--c1); } .c2 { background: var(--c2); } .c3 { background: var(--c3); }
+.c4 { background: var(--c4); } .c5 { background: var(--c5); } .c6 { background: var(--c6); }
+.chart { position: relative; height: 270px; margin: 20px 0 16px; padding: 8px 0 26px 48px; }
+.grid { position: absolute; inset: 8px 0 26px; display: flex; flex-direction: column; justify-content: space-between; }
+.grid span { position: relative; height: 0; line-height: 0; font-size: 12px; color: var(--muted); }
+.grid span::after { content: ""; position: absolute; inset: 0 0 auto 48px; border-top: 1px solid var(--line); }
+.columns { position: relative; display: flex; height: 100%; }
+.column { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.column:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.bar { width: min(24px, 100% - 2px); display: flex; flex-direction: column-reverse; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; }
+.bar i { flex: 0 1 0; min-height: 0; }
+.column small { position: absolute; top: 100%; margin-top: 5px; color: var(--muted); white-space: nowrap; font-size: 12px; }
+.tip { display: none; position: absolute; z-index: 1; top: 0; left: calc(100% + 6px); background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; padding: 8px 12px; white-space: nowrap; font-size: 13px; pointer-events: none; }
+.late .tip { left: auto; right: calc(100% + 6px); }
+.tip > b { font-size: 16px; margin-right: 8px; }
+.column:is(:hover, :focus-visible) .tip { display: block; }
+.tip i { display: inline-block; width: 12px; height: 3px; margin-right: 8px; vertical-align: middle; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; margin-bottom: 28px; }
+.legend i, .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; }
+#by-model .line { border-bottom: 1px solid var(--line); grid-auto-columns: 76px; }
+#by-period { margin-top: 20px; }
+.scroll { overflow-x: auto; margin-top: 10px; }
+table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; font-weight: 400; }
+thead th { color: var(--muted); } th:first-child { text-align: left; }
+
 @media (max-width: 1080px) {
   #tab-models { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   aside { display: contents; }
@@ -185,7 +218,8 @@ progress { display: block; width: 100%; height: 4px; margin: 4px 0; accent-color
   nav { margin-left: 8px; }
   input, select, textarea, #pg-form > :is(input, textarea) { font-size: 16px; } /* smaller text makes iPhones zoom in */
   button, .file span { padding-block: 9px; }
-  #tab-models { padding: 20px 16px 48px; }
+  #tab-models, #tab-dashboard { padding: 20px 16px 48px; }
+  .tip { white-space: normal; width: 190px; }
   #toast { right: 16px; }
   .line, #models .line, .result > .line { display: flex; flex-wrap: wrap; gap: 2px 12px; }
   .line > :first-child { flex: 1 0 100%; max-width: 100%; }

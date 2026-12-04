@@ -4,15 +4,18 @@ import asyncio
 import json
 import time
 from dataclasses import replace
+from datetime import date
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from app import describe, main, router
+from app import describe, main, router, spending
 from app.catalog import _audio_hour_price, provider_matches
 from app.config import Settings
+from app.crypto import Crypto
+from app.db import Database
 from app.openrouter import ProxyError
 from app.traffic import TrafficGuard
 
@@ -335,3 +338,27 @@ def test_profiling_huge_single_line_text_is_fast():
     started = time.perf_counter()
     router.profile_request([{"role": "user", "content": text}])
     assert time.perf_counter() - started < 1
+
+
+def test_spending_per_model(make):
+    with make() as client:
+        save_models(client, CHAT, STT)
+        assert upload(client, new_key(client)).status_code == 200
+        db = client.app.state.app.db
+        db._exec("INSERT INTO model_usage VALUES ('2025-11-30', ?, 2, 10, 1.5), ('2025-12-01', ?, 1, 5, 0.5)", (CHAT, CHAT))
+        for by, expected in [("day", {}), ("week", {"2025-11-24": 1.5, "2025-12-01": 0.5}), ("month", {"2025-11-01": 1.5, "2025-12-01": 0.5}),
+                             ("year", {"2025-01-01": 2.0})]:
+            r = spending.report(db, by, date(2025, 12, 2) if by != "day" else None)
+            got = {str(p): m.by_period[i] for m in r.models if m.model == CHAT for i, p in enumerate(r.periods) if m.by_period[i]}
+            assert got == expected, by
+        today = client.get("/admin/api/spending?by=day").json()
+        assert [(m["model"], round(m["usd"], 6)) for m in today["models"]] == [(STT, 0.002)] and len(today["periods"]) == 30
+
+
+def test_past_spending_is_filled_in(tmp_path):
+    crypto = Crypto("m" * 40)
+    db = Database(tmp_path / "x.db", crypto)
+    db.record_usage("k", 0, 1.0)
+    db._exec("DELETE FROM model_usage")  # as if upgrading from before it existed
+    db.close()
+    assert [(r["model"], r["usd"]) for r in Database(tmp_path / "x.db", crypto).model_usage()] == [("other", 1.0)]

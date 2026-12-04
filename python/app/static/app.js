@@ -83,12 +83,10 @@
   const api = async (...args) => (await request(...args)).json();
 
   function showTab() {
-    const playground = location.hash === "#playground";
-    $("#tab-playground").hidden = !playground;
-    $("#tab-models").hidden = playground;
-    for (const a of document.querySelectorAll("#tabs a")) {
-      if ((a.hash === "#playground") === playground) a.ariaCurrent = "page"; else a.ariaCurrent = null;
-    }
+    const tabs = ["#models", "#playground", "#dashboard"], tab = tabs.includes(location.hash) ? location.hash : "#models";
+    for (const t of tabs) $("#tab-" + t.slice(1)).hidden = t !== tab;
+    for (const a of document.querySelectorAll("#tabs a")) a.ariaCurrent = a.hash === tab ? "page" : null;
+    if (tab === "#dashboard" && !$("#app").hidden) loadSpending().catch((err) => toast(err.message));
   }
 
   function signedIn(yes) {
@@ -110,6 +108,7 @@
     $("#count").textContent = `${config.models.length} of ${data.max}, prices from ${updated}`;
     renderBudget(data.budget); renderModels(); renderPlayground(); awaitDetails();
     await loadKeys();
+    if (location.hash === "#dashboard") await loadSpending();
   }
 
   async function start() {
@@ -541,6 +540,70 @@
     $("#keys").replaceChildren(
       ...(active.length ? active.map(entry) : [h("p", { class: "muted" }, "No keys yet. Claude needs one to connect.")]),
       revoked.length ? h("details", { class: "entry" }, h("summary", { class: "muted" }, `${revoked.length} revoked`), revoked.map(entry)) : "");
+  }
+
+  // ---------------------------------------------------------------- dashboard
+  let by = "day";
+
+  async function loadSpending() {
+    const data = await api("/spending?by=" + by);
+    $("#by").replaceChildren(...["day", "week", "month", "year"].map((p) => {
+      const b = button(p[0].toUpperCase() + p.slice(1), "ghost", async () => { by = p; await loadSpending(); });
+      b.ariaPressed = String(p === by);
+      return b;
+    }));
+    renderSpending(data);
+  }
+
+  function renderSpending({ periods, models, total_usd: sum }) {
+    const label = (day, long) => new Date(day + "T00:00Z").toLocaleDateString([], { timeZone: "UTC", year: by === "year" || long ? "numeric" : undefined,
+      month: by === "year" ? undefined : "short", day: by === "day" || by === "week" ? "numeric" : undefined });
+    const name = (day) => (by === "week" ? "Week of " : "") + label(day, true);
+    const totals = periods.map((_, i) => models.reduce((t, m) => t + m.by_period[i], 0));
+    $("#dash-total").replaceChildren(h("strong", {}, spent(sum)), h("span", { class: "muted" },
+      ` in the last ${periods.length} ${by}s, ${spent(totals.at(-1))} so far this ${by}`.replace("this day", "today")));
+
+    // Coloured models first, in colour order; the rest share one grey block.
+    const series = models.filter((m) => m.colour && m.usd > 0).sort((a, b) => a.colour - b.colour)
+      .map((m) => ({ name: m.model, colour: m.colour, values: m.by_period }));
+    const rest = models.filter((m) => !m.colour && m.usd > 0);
+    if (rest.length) series.push({ name: "Other models", colour: 0, values: periods.map((_, i) => rest.reduce((t, m) => t + m.by_period[i], 0)) });
+
+    const most = Math.max(...totals), step = 10 ** Math.floor(Math.log10(most || 1));
+    const top = [1, 2, 2.5, 5, 10].map((n) => n * step).find((n) => n >= most) || step;
+    const dollars = (n) => "$" + (n >= 10 ? n.toFixed(0) : String(+n.toPrecision(3)));
+    const every = Math.ceil(periods.length / 6);
+    $("#chart").hidden = $("#legend").hidden = !most;
+    $("#chart").replaceChildren(
+      h("div", { class: "grid", "aria-hidden": "true" }, [top, top / 2, 0].map((n) => h("span", {}, dollars(n)))),
+      h("div", { class: "columns" }, periods.map((day, i) => {
+        const parts = series.filter((s) => s.values[i] > 0);
+        const bar = h("div", { class: "bar" }, parts.map((s) => {
+          const part = h("i", { class: "c" + s.colour });
+          part.style.flexGrow = (s.values[i] / totals[i]) * 100; // shares below 1 in total wouldn't fill the bar
+          return part;
+        }));
+        bar.style.height = (totals[i] / top) * 100 + "%";
+        const lines = parts.map((s) => [s, s.values[i]]).sort((a, b) => b[1] - a[1]);
+        return h("div", { class: "column" + (i > periods.length / 2 ? " late" : ""), tabindex: "0", role: "img",
+          "aria-label": `${name(day)}: ${spent(totals[i])}. ` + lines.map(([s, v]) => `${s.name} ${spent(v)}`).join(", ") },
+          bar, (periods.length - 1 - i) % every ? null : h("small", {}, label(day)),
+          h("div", { class: "tip" }, h("b", {}, spent(totals[i])), h("span", { class: "muted" }, name(day)),
+            lines.map(([s, v]) => h("div", {}, h("i", { class: "c" + s.colour }), h("b", {}, spent(v)), " " + s.name))));
+      })));
+    $("#legend").replaceChildren(...series.map((s) => h("span", {}, h("i", { class: "c" + s.colour }), s.name)));
+
+    $("#by-model").replaceChildren(head("Model", "Spent", "Share", "Requests", "Tokens"), ...(models.length ? models.map((m) =>
+      h("div", { class: "line" }, h("span", {}, h("i", { class: "key c" + m.colour }), m.model === "other" ? "Not recorded by model" : modelName(m.model)),
+        stat("Spent", m.usd > 0 ? spent(m.usd) : "free"), stat("Share", sum ? Math.round((m.usd / sum) * 100) + "%" : "–"),
+        stat("Requests", String(m.requests)), stat("Tokens", tokens(m.tokens)))) : [h("p", { class: "muted" }, "Nothing spent yet in this period.")]));
+
+    const paid = models.filter((m) => m.usd > 0);
+    $("#by-period").hidden = !paid.length;
+    $("#by-period .scroll").replaceChildren(h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Period"), h("th", {}, "Total"), paid.map((m) => h("th", {}, m.model)))),
+      h("tbody", {}, periods.map((day, i) => [day, i]).filter(([, i]) => totals[i] > 0).reverse().map(([day, i]) =>
+        h("tr", {}, h("th", {}, name(day)), h("td", {}, spent(totals[i])), paid.map((m) => h("td", {}, m.by_period[i] ? spent(m.by_period[i]) : "–")))))));
   }
 
   // ---------------------------------------------------------------- wiring
