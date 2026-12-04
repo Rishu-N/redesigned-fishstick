@@ -9,6 +9,7 @@ dependencies = [
   "httpx>=0.29",
   "mcp>=2.3,<3",
   "cryptography>=51",
+  "python-multipart>=0.0.20",
 ]
 
 [build-system]

@@ -6,7 +6,7 @@
    (`ShortlistEntry.scores`). The bar rises with difficulty.
 4. Among models that clear the bar, pick the one with the lowest estimated cost. If none clear it, pick the best scorer.
 
-Learned versions (kNN over judged examples, then a trained router) replace step 3's scores; see experimental/routing.
+Learned versions (kNN over judged examples, then a trained router) replace step 3's scores; see branch experiment/model-routing.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ _CODE_LANGS = {
     "go": r"\bfunc \w+\(|\bpackage main\b|:= |```go",
     "java": r"\bpublic (static )?(class|void)\b|System\.out|```java",
     "c/c++": r"#include\s*<|\bstd::|\bprintf\(|```(c|cpp|c\+\+)",
-    "sql": r"\bselect\b.+\bfrom\b|\binsert into\b|\bcreate table\b|```sql",
+    "sql": r"\bselect\b.{1,200}\bfrom\b|\binsert into\b|\bcreate table\b|```sql",
     "shell": r"^\s*\$ |\b(sudo|chmod|grep|curl) |```(bash|sh|zsh)",
 }
 _SCRIPTS = [("zh/ja", r"[一-鿿぀-ヿ]"), ("ko", r"[가-힯]"), ("hi/mr", r"[ऀ-ॿ]"),

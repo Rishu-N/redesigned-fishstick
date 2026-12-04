@@ -37,7 +37,7 @@ You (admin) ──fly proxy (WireGuard, private)──────────�
    - deploys **exactly one machine**
 4. **Open the admin UI.** Keep this running:
    ```bash
-   fly proxy 8000:8000 -a <app>
+   deploy/fly/admin.sh
    ```
    Then browse to <http://localhost:8000/admin> and sign in with `cat deploy/fly/secrets/admin_token`.
 5. **Create an API key** in the admin UI. Tick **admin** if you want Claude to manage models through the `admin_*` tools.
@@ -52,7 +52,8 @@ You (admin) ──fly proxy (WireGuard, private)──────────�
 ## Keeping it inside $5
 
 - **One machine only.** The script deploys with `--ha=false` and runs `fly scale count 1`. Fly's default of two machines would double the cost, and SQLite needs a single machine anyway.
-- **Don't add** a dedicated IPv4 ($2/month), Managed Postgres, or a bigger VM.
+- **Data limit.** Fly doesn't stop at $5: going over bills the whole month. The server refuses public requests after `MONTHLY_TRAFFIC_GB` (5) so data transfer can't get it there.
+- **Don't add** other apps, a dedicated IPv4 ($2/month), Managed Postgres, or a bigger VM.
 - Check spend at <https://fly.io/dashboard> → Billing.
 
 ## Useful commands
@@ -64,7 +65,7 @@ You (admin) ──fly proxy (WireGuard, private)──────────�
 | Restart | `fly machine restart -a <app>` |
 | Change budgets | edit `PER_KEY_*` / `PER_REQUEST_MAX_USD` in `deploy/fly/fly.toml.template`, re-run `deploy.sh` |
 | Restore a snapshot | `fly volumes snapshots list <vol-id>`, then create a volume from it (see Fly docs) |
-| Rotate the OpenRouter key | `echo "OPENROUTER_API_KEY=sk-or-..." \| fly secrets import -a <app>` |
+| Rotate the OpenRouter key | `deploy/fly/deploy.sh --new-key` (hidden prompt, then redeploys) |
 
 ## How it's secured on Fly
 

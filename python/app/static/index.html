@@ -3,68 +3,125 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Model Router Admin</title>
+<meta name="color-scheme" content="light dark">
+<title>Model Router</title>
 <link rel="stylesheet" href="/admin/app.css">
 </head>
 <body>
-<header><h1>Model Router</h1><span id="status" class="muted"></span><button id="logout" class="ghost" hidden>Sign out</button></header>
+<header>
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+    <path d="M3 12h6M9 12c5 0 4-7 9-7h3M9 12h12M9 12c5 0 4 7 9 7h3"/>
+  </svg>
+  <h1>Model Router</h1>
+  <nav id="tabs" aria-label="Pages" hidden><a href="#models">Models</a><a href="#playground">Playground</a></nav>
+  <button type="button" id="logout" class="plain" hidden>Sign out</button>
+</header>
+<div id="toast" role="status"></div>
 
-<section id="login" class="card" hidden>
+<p id="loading"><span class="spin"></span> Loading your models…</p>
+
+<section id="login" hidden>
   <h2>Sign in</h2>
-  <form id="login-form" class="row">
-    <input id="token" type="password" autocomplete="current-password" placeholder="ADMIN_TOKEN" required>
-    <button type="submit">Sign in</button>
+  <form id="login-form">
+    <label for="token">Admin token</label>
+    <input id="token" type="password" autocomplete="current-password" required>
+    <div class="row"><button type="submit">Sign in</button></div>
   </form>
 </section>
 
 <main id="app" hidden>
-  <section class="card">
-    <h2>Spend</h2>
-    <table id="budget"><thead><tr><th>Period</th><th class="num">Spent</th><th class="num">Limit</th><th class="num">Used</th><th>Resets (UTC)</th></tr></thead><tbody></tbody></table>
-  </section>
-  <section class="card">
+<div id="tab-models">
+  <section id="enabled">
     <div class="row between">
-      <h2>Enabled models <span id="count" class="muted"></span></h2>
-      <button id="save">Save</button>
+      <h2>Your models <span id="count" class="muted"></span></h2>
+      <button type="button" id="add-open">Add a model</button>
     </div>
-    <p class="muted">The <b>default</b> is used by the <code>delegate</code> tool when Claude doesn't name a model.</p>
-    <div class="table-wrap"><table id="models">
-      <thead><tr><th>Default</th><th>Model</th><th>Role</th><th class="num">$ in/1M</th><th class="num">$ out/1M</th><th class="num">tok/s</th><th></th></tr></thead>
-      <tbody></tbody>
-    </table></div>
+    <p class="muted">Claude can use these. Select one to edit it.</p>
+    <div id="models"></div>
   </section>
 
-  <section class="card">
-    <h2>Add a model</h2>
-    <form id="search-form" class="row wrap">
-      <input id="q" placeholder="Search OpenRouter, e.g. qwen flash" autocomplete="off">
-      <button type="submit">Search</button>
+  <aside>
+    <section id="spend">
+      <h2>Spend</h2>
+      <div id="budget"></div>
+    </section>
+    <section>
+      <h2>API keys</h2>
+      <div id="keys"></div>
+      <form id="key-form">
+        <label for="key-name">New key</label>
+        <input id="key-name" placeholder="Name, e.g. claude-code" maxlength="64" autocomplete="off" required>
+        <label class="check"><input id="key-admin" type="checkbox"> Admin: can also add and remove models</label>
+        <div class="row"><button type="submit" class="ghost">Create key</button></div>
+      </form>
+      <div id="new-key" class="notice" role="status" hidden></div>
+    </section>
+    <section>
+      <h2>Connect Claude Code</h2>
+      <p class="muted" id="claude-help">Create an API key first. It's filled in here for you, ready to copy into a terminal.</p>
+      <pre id="claude-cmd"></pre>
+      <div class="row"><button type="button" id="copy-cmd" class="ghost">Copy command</button></div>
+    </section>
+  </aside>
+</div>
+
+<div id="tab-playground" hidden>
+  <section id="pg-side" aria-label="Model">
+    <div class="pair">
+      <label>Model<select id="pg-model"></select></label>
+      <label>Provider<select id="pg-provider"></select></label>
+    </div>
+    <details id="pg-more">
+      <summary>Details and settings</summary>
+      <div id="pg-about"></div>
+      <dl id="pg-info"></dl>
+      <div id="pg-settings">
+        <label>System prompt<textarea id="pg-system" rows="4" placeholder="How the model should behave (optional)"></textarea></label>
+        <div class="pair">
+          <label>Temperature<input id="pg-temp" type="number" min="0" max="2" step="0.1" placeholder="Default"></label>
+          <label>Max reply tokens<input id="pg-max" type="number" min="1" max="4096" step="1" placeholder="4096"></label>
+        </div>
+      </div>
+    </details>
+  </section>
+  <section id="pg-main" aria-label="Conversation">
+    <div id="pg-log" aria-live="polite"></div>
+    <p id="pg-empty" class="muted"></p>
+    <form id="pg-form">
+      <input id="pg-extra" autocomplete="off" list="pg-voices" hidden><datalist id="pg-voices"></datalist>
+      <textarea id="pg-text" rows="2" aria-label="Message"></textarea>
+      <div class="row">
+        <button type="submit">Send</button>
+        <label id="pg-image-row" class="file" hidden><input id="pg-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><span></span></label>
+        <button type="button" id="pg-image-clear" class="plain" hidden>Remove image</button>
+        <label id="pg-file-row" class="file" hidden><input id="pg-file" type="file" accept=".wav,.mp3,.flac,.m4a,.mp4,.ogg,.opus,.webm,.aac"><span></span></label>
+        <button type="button" id="pg-stop" class="ghost" hidden>Stop</button>
+        <span id="pg-total" class="muted"></span>
+        <button type="button" id="pg-clear" class="plain">New chat</button>
+      </div>
     </form>
-    <div class="table-wrap"><table id="results">
-      <thead><tr><th>Model</th><th>Modalities</th><th class="num">$ in/1M</th><th class="num">$ out/1M</th><th></th></tr></thead>
-      <tbody></tbody>
-    </table></div>
   </section>
-
-  <section class="card">
-    <h2>API keys</h2>
-    <form id="key-form" class="row">
-      <input id="key-name" placeholder="Key name, e.g. claude-code" maxlength="64" required>
-      <label class="check"><input id="key-admin" type="checkbox"> admin (can manage models via MCP)</label>
-      <button type="submit">Create key</button>
-    </form>
-    <pre id="new-key" hidden></pre>
-    <div class="table-wrap"><table id="keys">
-      <thead><tr><th>Name</th><th>ID</th><th>Created</th><th class="num">Spent today</th><th>Status</th><th></th></tr></thead>
-      <tbody></tbody>
-    </table></div>
-  </section>
-
-  <section class="card">
-    <h2>Connect Claude Code</h2>
-    <pre id="claude-cmd"></pre>
-  </section>
+</div>
 </main>
+
+<dialog id="add" aria-labelledby="add-title">
+  <div class="row between">
+    <h2 id="add-title">Add a model</h2>
+    <button type="button" id="add-close" class="ghost">Done</button>
+  </div>
+  <form id="search-form" class="row" role="search">
+    <input id="q" type="search" autofocus placeholder="Search by name, e.g. qwen flash" aria-label="Search models" autocomplete="off">
+    <select id="q-type" aria-label="Type">
+      <option value="">All types</option><option value="text">Text</option><option value="image">Image</option>
+      <option value="speech">Voice (text to speech)</option><option value="transcription">Transcription (speech to text)</option>
+      <option value="video">Video</option><option value="audio">Audio and music</option><option value="decisions">Decisions</option>
+      <option value="embeddings">Embeddings</option><option value="rerank">Rerank</option>
+    </select>
+    <button type="submit" class="ghost">Search</button>
+  </form>
+  <p id="found" class="muted" role="status"></p>
+  <div id="results"></div>
+</dialog>
 <script src="/admin/app.js"></script>
 </body>
 </html>

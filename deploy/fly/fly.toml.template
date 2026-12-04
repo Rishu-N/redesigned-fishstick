@@ -19,10 +19,12 @@ primary_region = "__REGION__"
   PER_KEY_WEEKLY_USD = "10"
   PER_KEY_MONTHLY_USD = "30"
   PER_REQUEST_MAX_USD = "0.10"
+  MEMORY_LIMIT_MB = "380"  # no new sub-agents above this
+  MONTHLY_TRAFFIC_GB = "5"  # stops public requests before data transfer could push the bill past $5
 
 [processes]
-  # Listen on :: so both Fly's public proxy and the private network (fly proxy) can reach it.
-  app = "uvicorn app.main:app --host :: --port 8000 --workers 1 --no-access-log --no-server-header --no-proxy-headers"
+  # Empty host = IPv4 (Fly proxy and health checks) and IPv6 (`fly proxy` for the admin UI). "::" alone is IPv6 only.
+  app = "uvicorn app.main:app --host= --port 8000 --workers 1 --no-access-log --no-server-header --no-proxy-headers"
 
 [[mounts]]
   source = "router_data"

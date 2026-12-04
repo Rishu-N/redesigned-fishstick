@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import budgets
 from .config import Settings
 from .crypto import Crypto
 from .db import Database
@@ -170,12 +169,6 @@ class Authenticator:
         cooldown = self.throttle.record_failure(ip)
         raise AuthError(401, "Invalid or missing API key", cooldown)
 
-    def check_budget(self, kid: str) -> None:
-        try:
-            budgets.enforce(self.db, self.settings, kid)
-        except budgets.BudgetExceeded as e:
-            raise AuthError(429, e.message) from None
-
     def concurrency(self, kid: str) -> asyncio.Semaphore:
         return self._concurrency.setdefault(kid, asyncio.Semaphore(self.settings.max_concurrent_per_key))
 
@@ -185,7 +178,8 @@ class Authenticator:
 # --------------------------------------------------------------------------------------------------------------------
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
 ADMIN_CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https://openrouter.ai; "
+    "media-src data: https://openrouter.ai; "
     "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 

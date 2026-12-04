@@ -60,6 +60,10 @@ class Settings:
     #: No single request may be expected to cost more than this (upper estimate). 0 disables.
     per_request_max_usd: float = 0.10
     router_allow_free: bool = False
+    #: Public data transfer allowed per month before the server refuses requests (protects the hosting bill). 0 = off.
+    monthly_traffic_gb: float = 0.0
+    #: New sub-agents are refused while the process uses more than this. 0 = off.
+    memory_limit_mb: int = 0
     enable_docs: bool = False
 
 
@@ -89,5 +93,7 @@ def get_settings() -> Settings:
         reference_model=os.environ.get("REFERENCE_MODEL", "anthropic/claude-sonnet-5.5"),
         per_request_max_usd=float(os.environ.get("PER_REQUEST_MAX_USD", "0.10")),
         router_allow_free=os.environ.get("ROUTER_ALLOW_FREE", "false").lower() == "true",
+        memory_limit_mb=int(os.environ.get("MEMORY_LIMIT_MB", "0")),
+        monthly_traffic_gb=float(os.environ.get("MONTHLY_TRAFFIC_GB", "0")),
         enable_docs=os.environ.get("ENABLE_DOCS", "false").lower() == "true",
     )

@@ -32,7 +32,7 @@ Then:
 |---|---|---|
 | Your machine + Cloudflare Tunnel | yes | Free https URL, no open ports. Set `TRUSTED_PROXY_HEADER=cf-connecting-ip`. Only up while your machine is on. |
 | **Fly.io** (recommended for 24/7) | yes | About $3.85 a month, inside Fly's $5 free monthly usage (card required). Guide and script: [`../deploy/fly/`](../deploy/fly/README.md) |
-| **Oracle Cloud Always Free VM** | yes | Step-by-step guide and scripts: [`../deploy/oracle/`](../deploy/oracle/README.md) |
+| **Oracle Cloud Always Free VM** | yes | Guide and scripts are on the `oracle-deploy` branch. |
 | Google Cloud e2-micro (always free) | yes | Same setup as Oracle. |
 | Render / Hugging Face Spaces free tier | **no** | The disk is wiped on redeploy, which loses your keys, models and budgets. |
 
@@ -123,7 +123,7 @@ When `delegate` is called without a `model` (or with `"auto"`), or a REST reques
 2. Drops models that can't handle it.
 3. Picks the **cheapest model whose quality for that task clears a bar set by the difficulty**.
 
-Claude can pass `task_type` and `difficulty` for better routing. `route_request` shows the decision, the alternatives and the estimated saving without calling anything. Per-model task scores can be overridden in the admin config (`scores`); the roadmap and eval pipeline live on the `experiment/model-routing` branch.
+Claude can pass `task_type` and `difficulty` for better routing. `route_request` shows the decision, the alternatives and the estimated saving without calling anything. Per-model task scores can be overridden in the admin config (`scores`); the roadmap and the eval pipeline are on the `experiment/model-routing` branch.
 
 **Cost limits.** The estimator predicts a *typical* and an *upper* output length for each (model, task):
 - It uses the median and 90th percentile from your own `request_log` once a pair has 20 or more successful calls.
@@ -154,7 +154,7 @@ Every upstream call writes one row to `request_log`. A row holds:
 
 **Prompts, outputs and embeddings are never stored.**
 
-Rows are kept for about 13 months, and the prompt hashes for 90 days. The export and training tools live on the `experiment/cost-prediction` branch.
+Rows are kept for about 13 months, and the prompt hashes for 90 days. The export and training tools are on the `experiment/cost-prediction` branch.
 
 ## Layout
 

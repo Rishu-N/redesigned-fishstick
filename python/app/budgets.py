@@ -15,6 +15,9 @@ Scope = Literal["key", "global"]
 WARN_AT = 0.8
 
 
+PERIOD_NAMES = {"day": "daily", "week": "weekly", "month": "monthly"}
+
+
 class BudgetExceeded(Exception):
     def __init__(self, message: str):
         super().__init__(message)
@@ -94,12 +97,16 @@ def _period_spend(db: Database, settings: Settings, scope: Scope, kid: str | Non
     )
 
 
+def _to_ms(d: date) -> int:
+    return int(datetime.combine(d, time(0), tzinfo=UTC).timestamp() * 1000)
+
+
 def report(db: Database, settings: Settings, kid: str | None, now: datetime | None = None) -> BudgetReport:
     now = now or datetime.now(UTC)
     scopes: list[Scope] = ["key", "global"] if kid else ["global"]
     periods = [_period_spend(db, settings, sc, kid, p, now.date()) for sc in scopes for p in ("day", "week", "month")]
     warnings = [
-        f"{'This key' if p.scope == 'key' else 'Overall'}: {p.percent_used:.0f}% of the {p.period}ly budget "
+        f"{'This key' if p.scope == 'key' else 'Overall'}: {p.percent_used:.0f}% of the {PERIOD_NAMES[p.period]} budget "
         f"(${p.spent_usd:.4f} of ${p.limit_usd:.2f}) used; resets {p.resets_at}"
         for p in periods if p.status in ("warning", "exhausted")
     ]
@@ -107,8 +114,7 @@ def report(db: Database, settings: Settings, kid: str | None, now: datetime | No
     for sc in scopes:
         for period in ("day", "week", "month"):
             start, end = period_bounds(period, now.date())  # type: ignore[arg-type]
-            to_ms = lambda d: int(datetime.combine(d, time(0), tzinfo=UTC).timestamp() * 1000)
-            s = db.savings(kid if sc == "key" else None, to_ms(start), to_ms(end))
+            s = db.savings(kid if sc == "key" else None, _to_ms(start), _to_ms(end))
             saved = s["reference_usd"] - s["actual_usd"]
             savings.append(SavingsPeriod(
                 scope=sc, period=period, requests=s["requests"], actual_usd=round(s["actual_usd"], 6),
@@ -127,7 +133,7 @@ def enforce(db: Database, settings: Settings, kid: str, estimate_usd: float = 0.
             if p.limit_usd is not None and p.spent_usd + estimate_usd > p.limit_usd:
                 who = "this API key" if scope == "key" else "the server"
                 raise BudgetExceeded(
-                    f"The {period}ly budget for {who} would be exceeded (${p.spent_usd:.4f} of ${p.limit_usd:.2f} used; "
+                    f"The {PERIOD_NAMES[period]} budget for {who} would be exceeded (${p.spent_usd:.4f} of ${p.limit_usd:.2f} used; "
                     f"resets {p.resets_at})"
                 )
 

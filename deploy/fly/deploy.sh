@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy (or update) the model router on Fly.io. Run from your Mac; safe to re-run for every update.
-# Usage: deploy/fly/deploy.sh
+# Usage: deploy/fly/deploy.sh [--new-key]     (--new-key replaces the stored OpenRouter key)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -23,10 +23,15 @@ else
   default_app="model-router-$(openssl rand -hex 3)"
   read -rp "App name (becomes https://<name>.fly.dev) [$default_app]: " APP
   APP="${APP:-$default_app}"
-  echo "Pick the region nearest to you (e.g. iad Virginia, ord Chicago, lax LA, lhr London, fra Frankfurt,"
-  echo "ams Amsterdam, bom Mumbai, sin Singapore, nrt Tokyo, syd Sydney). Full list: fly platform regions"
-  read -rp "Region [iad]: " REGION
-  REGION="${REGION:-iad}"
+  echo "Region: iad (Virginia) is the cheapest and fits the \$5 credit best. Others cost more, e.g. lhr London,"
+  echo "fra Frankfurt, sin Singapore, nrt Tokyo, syd Sydney. Full list: fly platform regions"
+  regions="$("$FLY" platform regions)"
+  while true; do
+    read -rp "Region [iad]: " REGION
+    REGION="${REGION:-iad}"
+    grep -qw -- "$REGION" <<<"$regions" && [[ "$REGION" =~ ^[a-z]{3}$ ]] && break
+    echo "Fly has no region '$REGION'. Try again."
+  done
   printf 'APP=%s\nREGION=%s\n' "$APP" "$REGION" > "$here/app.env"
 fi
 
@@ -56,6 +61,11 @@ if ! "$FLY" secrets list -a "$APP" 2>/dev/null | grep -q MASTER_SECRET; then
     "$or_key" "$(cat "$here/secrets/admin_token")" "$(cat "$here/secrets/master_secret")" \
     | "$FLY" secrets import --stage -a "$APP"
   unset or_key
+elif [[ "${1:-}" == "--new-key" ]]; then
+  read -rsp "New OpenRouter API key (input hidden): " or_key; echo
+  [[ "$or_key" == sk-or-* ]] || { echo "That doesn't look like an OpenRouter key (sk-or-...). Nothing changed."; exit 1; }
+  printf 'OPENROUTER_API_KEY=%s\n' "$or_key" | "$FLY" secrets import --stage -a "$APP"
+  unset or_key
 fi
 
 # ---- build on Fly's (free) remote builder and deploy exactly one machine
@@ -76,8 +86,8 @@ cat <<MSG
 Server: $url
 
 1. Open the admin UI over Fly's private network (keep this running):
-     $FLY proxy 8000:8000 -a $APP
-   then browse http://localhost:8000/admin
+     deploy/fly/admin.sh
+   which opens http://localhost:8000/admin
    Admin token: cat "$here/secrets/admin_token"
 
 2. Create an API key there, then connect Claude Code:

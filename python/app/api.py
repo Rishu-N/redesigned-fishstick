@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from starlette.datastructures import UploadFile
 
-from . import budgets, router
+from . import budgets, router, transcribe
 from . import openrouter as orx
 from .catalog import (
     ModelFilter,
@@ -99,12 +100,45 @@ async def chat_completions(request: Request, kid: Kid):
             raise orx.ProxyError(422, f"No enabled model can handle this request: {decision.reason}")
         raw["model"] = decision.model
     if isinstance(raw, dict) and raw.get("stream") is True:
-        return StreamingResponse(await state.chat.stream(kid, raw, decision), media_type="text/event-stream")
+        return orx.StreamResponse(await state.chat.stream(kid, raw, decision))
     data = await state.chat.complete(kid, raw, "rest", decision=decision)
     if decision:
         data["routing"] = {"model": decision.model, "reason": decision.reason, "task": decision.profile.task,
                            "difficulty": decision.profile.difficulty}
     return data
+
+
+@router_api.post("/audio/transcriptions")
+async def transcriptions(request: Request):
+    """Transcribe an uploaded audio file (multipart: file, model?, language?). Accepts an API key or a one-time upload
+    ticket from the `transcribe_audio` MCP tool. Auth and size are checked before any of the body is read."""
+    state = request.app.state.app
+    auth = request.headers.get("authorization") or ""
+    ticket = state.transcriber.redeem(auth[7:].strip()) if auth[7:].startswith(transcribe.TICKET_PREFIX) else None
+    kid = ticket.kid if ticket else require_key(request)
+    length = request.headers.get("content-length") or ""
+    if not length.isdigit():
+        raise orx.ProxyError(411, "Content-Length is required")
+    if int(length) > transcribe.MAX_BYTES + 10_000:
+        raise orx.ProxyError(413, "Audio file too large (max 25 MB). Compress it to mp3 or split it.")
+    async with request.form(max_files=1, max_fields=5) as form:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise orx.ProxyError(400, "Send the audio as a multipart field named 'file'")
+        model = ticket.model if ticket else str(form.get("model") or "auto")
+        language = ticket.language if ticket else (str(form.get("language") or "")[:8] or None)
+        return await state.transcriber.run(kid, model, file, language)
+
+
+class RunBody(BaseModel):
+    model: str
+    input: dict
+
+
+@router_api.post("/run")
+async def run_model(request: Request, body: RunBody, kid: Kid):
+    """Run an image, speech, decisions, embeddings or rerank model. `input` uses OpenRouter's field names."""
+    return (await request.app.state.app.media.run(kid, body.model, body.input)).model_dump()
 
 
 class RouteBody(BaseModel):

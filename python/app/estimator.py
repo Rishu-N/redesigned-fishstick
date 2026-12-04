@@ -2,7 +2,7 @@
 
 Uses your own request_log history when a (model, task) pair has enough samples, otherwise simple rules.
 The upper estimate is what gets compared against limits (remaining budget, per-request cap); the typical estimate is
-what models are ranked by. A learned predictor (experimental/cost_model) can replace `estimate` later.
+what models are ranked by. A learned predictor (branch experiment/cost-prediction) can replace `estimate` later.
 """
 
 from __future__ import annotations

@@ -14,16 +14,19 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import admin, api
+from .agents import AgentPool
 from .catalog import CatalogService
 from .config import Settings, get_settings
 from .crypto import Crypto
 from .db import Database
-from .mcp_server import build_mcp, current_kid
+from .mcp_server import Overview, announce, build_mcp, current_kid, current_overview
+from .media import MediaRunner
 from .openrouter import ProxyError, make_http_client
 from .security import (
     Authenticator,
@@ -33,6 +36,8 @@ from .security import (
     configure_logging,
 )
 from .service import ChatService
+from .traffic import TrafficGuard
+from .transcribe import Transcriber
 
 log = logging.getLogger("router")
 
@@ -47,9 +52,16 @@ class AppState:
     auth: Authenticator
     admin_local_only: bool
     chat: ChatService = field(init=False)
+    transcriber: Transcriber = field(init=False)
+    media: MediaRunner = field(init=False)
+    agents: AgentPool = field(init=False)
+    describer: asyncio.Task | None = None
 
     def __post_init__(self) -> None:
         self.chat = ChatService(self)
+        self.transcriber = Transcriber(self)
+        self.media = MediaRunner(self)
+        self.agents = AgentPool(self)
 
 
 def _error(status: int, message: str, retry_after: float | None = None) -> JSONResponse:
@@ -62,8 +74,8 @@ def _error(status: int, message: str, retry_after: float | None = None) -> JSONR
 class McpGate:
     """Authenticates /mcp requests (Bearer key), rejects foreign browser Origins, and exposes the key id to tools."""
 
-    def __init__(self, app: ASGIApp, get_state, allowed_origins: set[str]):
-        self.app, self.get_state, self.allowed_origins = app, get_state, allowed_origins
+    def __init__(self, app: ASGIApp, get_state, allowed_origins: set[str], mcp: MCPServer):
+        self.app, self.get_state, self.allowed_origins, self.mcp = app, get_state, allowed_origins, mcp
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not scope["path"].startswith("/mcp"):
@@ -75,14 +87,16 @@ class McpGate:
             return await _error(403, "Origin not allowed")(scope, receive, send)
         try:
             kid = state.auth.authenticate(headers.get("authorization"), client_ip(scope, state.settings))
-            state.auth.check_budget(kid)
         except AuthError as e:
             return await _error(e.status, e.message, e.retry_after)(scope, receive, send)
-        token = current_kid.set(kid)
+        overview = Overview.of(await state.catalog.get())
+        announce(self.mcp, overview)
+        token, overview_token = current_kid.set(kid), current_overview.set(overview)
         try:
             await self.app(scope, receive, send)
         finally:
             current_kid.reset(token)
+            current_overview.reset(overview_token)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -119,9 +133,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.warning("Initial catalog build failed (%s); will retry on first request", type(e).__name__)
         db.purge_request_log()
         refresher = asyncio.create_task(catalog.run_forever())
+        admin.start_describing(state)
         async with mcp.session_manager.run():
             yield
         refresher.cancel()
+        state.describer.cancel()
+        await state.agents.close()
         await http.aclose()
         db.close()
 
@@ -167,7 +184,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/")
     async def root():
         return {"name": "openrouter-model-router", "mcp": f"{settings.public_url}/mcp",
-                "rest": ["/v1/models", "/v1/models/{id}", "/v1/catalog", "/v1/recommend", "/v1/usage", "/v1/chat/completions"]}
+                "rest": ["/v1/models", "/v1/models/{id}", "/v1/catalog", "/v1/recommend", "/v1/usage", "/v1/chat/completions",
+                         "/v1/audio/transcriptions", "/v1/run"]}
 
     @app.get("/health")
     async def health():
@@ -175,7 +193,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(api.router_api)
     app.include_router(admin.router)
-    app.mount("/", McpGate(mcp_app, lambda: holder["state"], {public_origin, *settings.allowed_origins}))
+    app.mount("/", McpGate(mcp_app, lambda: holder["state"], {public_origin, *settings.allowed_origins}, mcp))
+    app.add_middleware(TrafficGuard, settings=settings, db=db)
     app.add_middleware(SecurityHeaders, https=public.scheme == "https")
     return app
 

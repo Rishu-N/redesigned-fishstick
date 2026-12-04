@@ -169,12 +169,12 @@ class Database:
         rows = self._exec("SELECT usd FROM usage WHERE kid = ? AND day = ?", (kid, today()))
         return rows[0]["usd"] if rows else 0.0
 
-    def record_usage(self, kid: str, tokens: int, usd: float) -> None:
+    def record_usage(self, kid: str, tokens: int, usd: float, requests: int = 1) -> None:
         self._exec(
-            """INSERT INTO usage (kid, day, requests, tokens, usd) VALUES (?, ?, 1, ?, ?)
-               ON CONFLICT(kid, day) DO UPDATE SET requests = requests + 1,
+            """INSERT INTO usage (kid, day, requests, tokens, usd) VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(kid, day) DO UPDATE SET requests = requests + excluded.requests,
                tokens = tokens + excluded.tokens, usd = usd + excluded.usd""",
-            (kid, today(), tokens, usd),
+            (kid, today(), requests, tokens, usd),
         )
 
     def spend(self, kid: str | None, start_day: str, end_day: str) -> dict:

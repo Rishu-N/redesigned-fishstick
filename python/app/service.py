@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
 from . import budgets, router, telemetry
@@ -57,7 +56,7 @@ class ChatService:
         return est, upper
 
     async def _prepare(self, kid: str, raw: Any, endpoint: telemetry.Endpoint, task_type: telemetry.TaskType | None,
-                       decision: router.RouteDecision | None = None):
+                       decision: router.RouteDecision | None = None, cap_usd: float | None = None):
         s = self.state
         catalog = await s.catalog.get()
         clean, model, chars = orx.sanitize(raw, s.settings, catalog)
@@ -67,19 +66,23 @@ class ChatService:
             profile = decision.profile if decision else router.profile_request(
                 clean["messages"], task_hint=task_type, max_tokens=clean["max_tokens"])
             est = self.estimator.estimate(model, profile, clean["max_tokens"])
-            estimate = cost_usd(model, profile.est_input_tokens, est.upper_output_tokens)
-        cap = s.settings.per_request_max_usd
+            tokens_in = max(profile.est_input_tokens, chars // 4)  # `chars` also counts tools
+            estimate = cost_usd(model, tokens_in, est.upper_output_tokens)
+        cap = min((c for c in (s.settings.per_request_max_usd, cap_usd) if c is not None and c > 0), default=0)
+        if cap > 0 and model is not None and (price := model.pricing.output_per_mtok):
+            # Never let the reply run past what the cap can pay for, even if it's longer than estimated.
+            affordable = int((cap - cost_usd(model, tokens_in, 0)) / price * 1e6)
+            clean["max_tokens"] = max(1, min(clean["max_tokens"], affordable))
         if cap > 0 and estimate > cap:
             raise orx.ProxyError(429, f"This request could cost up to ${estimate:.4f}, above the per-request cap of "
                                       f"${cap:.2f}. Use a cheaper model or a lower max_tokens.")
-        orx.check_budget(s.db, s.settings, kid, estimate)
         record = telemetry.build_record(
             kid=kid, endpoint=endpoint, raw=raw, clean=clean, model=model, catalog_version=catalog.updated_at,
             caller_task_type=task_type, prompt_hmac=s.crypto.prompt_hash(telemetry.normalized_prompt(clean)),
         )
         if decision is not None:
             record.routed, record.route_task, record.route_difficulty = 1, decision.profile.task, decision.profile.difficulty
-        return clean, estimate, record
+        return clean, orx.Charge(s.db, s.settings, kid, estimate), record
 
     async def _reference_cost(self, record: telemetry.RequestRecord) -> None:
         if record.status == 200 and record.prompt_tokens is not None and record.completion_tokens is not None:
@@ -87,9 +90,9 @@ class ChatService:
             record.reference_cost_usd = router.reference_cost(
                 catalog, self.state.settings.reference_model, record.prompt_tokens, record.completion_tokens)
 
-    def _save(self, kid: str, record: telemetry.RequestRecord, usage: dict | None, estimate: float) -> None:
+    def _save(self, record: telemetry.RequestRecord, usage: dict | None, charge: orx.Charge) -> None:
         if record.status == 200:
-            orx.record_cost(self.state.db, kid, usage, estimate)
+            charge.settle(usage)
         try:
             self.state.db.log_request(record.row())
         except Exception as e:  # noqa: BLE001 - training data must never break a request
@@ -97,26 +100,27 @@ class ChatService:
 
     async def complete(self, kid: str, raw: Any, endpoint: telemetry.Endpoint,
                        task_type: telemetry.TaskType | None = None,
-                       decision: router.RouteDecision | None = None) -> dict:
-        clean, estimate, record = await self._prepare(kid, raw, endpoint, task_type, decision)
+                       decision: router.RouteDecision | None = None, cap_usd: float | None = None) -> dict:
+        clean, charge, record = await self._prepare(kid, raw, endpoint, task_type, decision, cap_usd)
         auth = self.state.auth
         try:
             async with auth.global_concurrency, auth.concurrency(kid):
                 data = await orx.complete(self.state.http, clean)
         except orx.ProxyError as e:
             record.finish(status=e.status, error_code=f"upstream_{e.status}")
-            self._save(kid, record, None, estimate)
+            charge.failed(e)
+            self._save(record, None, charge)
             raise
         usage = data.get("usage")
         choice = (data.get("choices") or [{}])[0]
         record.finish(status=200, usage=usage, served_model=data.get("model"), finish_reason=choice.get("finish_reason"),
-                      provider=data.get("provider"), fallback_cost=estimate)
+                      provider=data.get("provider"), fallback_cost=charge.estimate)
         await self._reference_cost(record)
-        self._save(kid, record, usage, estimate)
+        self._save(record, usage, charge)
         return data
 
-    async def stream(self, kid: str, raw: Any, decision: router.RouteDecision | None = None) -> AsyncIterator[bytes]:
-        clean, estimate, record = await self._prepare(kid, raw, "rest_stream", None, decision)
+    async def stream(self, kid: str, raw: Any, decision: router.RouteDecision | None = None) -> orx.Stream:
+        clean, charge, record = await self._prepare(kid, raw, "rest_stream", None, decision)
         catalog = await self.state.catalog.get()
         auth = self.state.auth
         await auth.global_concurrency.acquire()
@@ -130,11 +134,11 @@ class ChatService:
             try:
                 record.finish(status=200, usage=outcome["usage"], served_model=outcome["model"],
                               finish_reason=outcome["finish_reason"] or ("client_disconnect" if not outcome["usage"] else None),
-                              provider=outcome["provider"], ttft_ms=outcome["ttft_ms"], fallback_cost=estimate)
+                              provider=outcome["provider"], ttft_ms=outcome["ttft_ms"], fallback_cost=charge.estimate)
                 if record.prompt_tokens is not None and record.completion_tokens is not None:
                     record.reference_cost_usd = router.reference_cost(
                         catalog, self.state.settings.reference_model, record.prompt_tokens, record.completion_tokens)
-                self._save(kid, record, outcome["usage"], estimate)
+                self._save(record, outcome["usage"], charge)
             finally:
                 release()
 
@@ -144,7 +148,8 @@ class ChatService:
             release()
             if isinstance(e, orx.ProxyError):
                 record.finish(status=e.status, error_code=f"upstream_{e.status}")
-                self._save(kid, record, None, estimate)
+                charge.failed(e)
+                self._save(record, None, charge)
             raise
 
     async def openrouter_account(self) -> dict | None:

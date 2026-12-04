@@ -18,18 +18,35 @@ log = logging.getLogger("router.catalog")
 OR_BASE = "https://openrouter.ai/api/v1"
 
 
+#: APIs this server can call. Models offered only through others (e.g. batch) are left out of the catalog.
+CALLABLE = {"/api/v1/chat/completions", "/api/v1/audio/transcriptions", "/api/v1/images", "/api/v1/audio/speech",
+            "/api/v1/videos", "/api/alpha/decisions", "/api/v1/embeddings", "/api/v1/rerank"}
+
+
+def model_kind(output_modalities: list[str]) -> str:
+    """How a model is called: "chat" for anything that can write text, otherwise its output type."""
+    if "text" in output_modalities or not output_modalities:
+        return "chat"
+    return output_modalities[0]
+
+
 # ---------------------------------------------------------------- public models
 class Pricing(BaseModel):
     input_per_mtok: float | None  # USD per 1M input tokens; None = dynamic (e.g. openrouter/auto)
     output_per_mtok: float | None
     cache_read_per_mtok: float | None
     other: dict[str, float]  # other per-unit prices, raw OpenRouter units (per image, per request, ...)
+    usd_per_audio_hour: float | None = None  # transcription models billed by duration
 
 
 class ProviderStat(BaseModel):
     provider: str
+    slug: str  # use this to choose the provider
+    context_length: int | None
+    max_output_tokens: int | None
+    usd_per_audio_hour: float | None
     throughput_tps: float | None
-    latency: float | None
+    latency: float | None  # milliseconds to first token (median)
     uptime_1d: float | None
     quantization: str | None
     input_per_mtok: float | None
@@ -69,6 +86,18 @@ class ModelInfo(BaseModel):
     speed: Speed
     strengths: list[str]
     weaknesses: list[str]
+    allowed_providers: list[str] = []  # empty = any provider
+    voices: list[str] = []  # speech models
+    about: str = ""
+    size: str = ""
+
+    @property
+    def kind(self) -> str:
+        return model_kind(self.output_modalities)
+
+    @property
+    def is_transcription(self) -> bool:
+        return self.kind == "transcription"
 
     @property
     def blended_price(self) -> float:
@@ -90,6 +119,7 @@ class CompactModel(BaseModel):
     tools: bool
     reasoning: bool
     created: int
+    usd_per_audio_hour: float | None = None
 
 
 class Catalog(BaseModel):
@@ -125,8 +155,26 @@ def _stat(v: Any) -> float | None:
     return None if n is None else round(n, 3)
 
 
-def _pricing(p: dict | None) -> Pricing:
+def _kind(m: dict) -> str:
+    return model_kind((m.get("architecture") or {}).get("output_modalities") or [])
+
+
+def _audio_hour_price(p: dict) -> float | None:
+    """USD per hour of audio, or None for token-priced models. OpenRouter lists duration prices under `prompt` without
+    a unit: most are per second, but some providers (Azure) are per hour. Per second, those would be over $36/hour."""
+    prompt, completion = _num(p.get("prompt")), _num(p.get("completion"))
+    if prompt is None or completion:
+        return None
+    return round(prompt if prompt >= 0.01 else prompt * 3600, 4)
+
+
+def _pricing(p: dict | None, kind: str = "chat") -> Pricing:
     p = p or {}
+    if kind in ("image", "speech", "video"):  # priced per image, character or second: no comparable token price
+        return Pricing(input_per_mtok=None, output_per_mtok=None, cache_read_per_mtok=None, other={})
+    if kind == "transcription" and (hourly := _audio_hour_price(p)) is not None:
+        return Pricing(input_per_mtok=None, output_per_mtok=None, cache_read_per_mtok=None, other={},
+                       usd_per_audio_hour=hourly)
     other = {k: n for k, v in p.items() if k not in ("prompt", "completion", "input_cache_read", "discount")
              and (n := _num(v)) is not None and n > 0}
     return Pricing(
@@ -137,22 +185,42 @@ def _pricing(p: dict | None) -> Pricing:
     )
 
 
+def provider_matches(endpoint: dict, slug: str) -> bool:
+    """OpenRouter's rule: a slug also covers its variants and regions, but a service tier must be named exactly."""
+    tag = endpoint.get("tag") or ""
+    return tag == slug or (tag.startswith(slug + "/") and not endpoint.get("service_tier"))
+
+
+def _provider_stat(ep: dict, kind: str) -> ProviderStat:
+    price = _pricing(ep.get("pricing"), kind)
+    return ProviderStat(
+        provider=ep.get("provider_name", "?"),
+        slug=ep.get("tag") or "",
+        context_length=ep.get("context_length") or None,
+        max_output_tokens=ep.get("max_completion_tokens") or None,
+        throughput_tps=_stat(ep.get("throughput_last_30m")),
+        latency=_stat(ep.get("latency_last_30m")),
+        uptime_1d=_stat(ep.get("uptime_last_1d")),
+        quantization=q if (q := ep.get("quantization")) and q != "unknown" else None,
+        input_per_mtok=price.input_per_mtok,
+        output_per_mtok=price.output_per_mtok,
+        usd_per_audio_hour=price.usd_per_audio_hour,
+    )
+
+
 def _model_info(entry: ShortlistEntry, m: dict, endpoints: list[dict]) -> ModelInfo:
     params = set(m.get("supported_parameters") or [])
     arch = m.get("architecture") or {}
     reasoning = m.get("reasoning") or {}
-    providers = [
-        ProviderStat(
-            provider=ep.get("provider_name", "?"),
-            throughput_tps=_stat(ep.get("throughput_last_30m")),
-            latency=_stat(ep.get("latency_last_30m")),
-            uptime_1d=_stat(ep.get("uptime_last_1d")),
-            quantization=q if (q := ep.get("quantization")) and q != "unknown" else None,
-            input_per_mtok=_pricing(ep.get("pricing")).input_per_mtok,
-            output_per_mtok=_pricing(ep.get("pricing")).output_per_mtok,
-        )
-        for ep in endpoints
-    ]
+    kind = _kind(m)
+    chosen = [ep for ep in endpoints if any(provider_matches(ep, slug) for slug in entry.providers)]
+    providers = [_provider_stat(ep, kind) for ep in chosen or endpoints]
+    pricing, context = _pricing(m.get("pricing"), kind), m.get("context_length")
+    if chosen:
+        # Plan for the most expensive chosen provider and the smallest context, so limits are never underestimated.
+        pricing = max((_pricing(ep.get("pricing"), kind) for ep in chosen),
+                      key=lambda p: (p.usd_per_audio_hour or 0, 3 * (p.input_per_mtok or 0) + (p.output_per_mtok or 0)))
+        context = min((p.context_length for p in providers if p.context_length), default=context)
     tps = [p.throughput_tps for p in providers if p.throughput_tps is not None]
     lat = [p.latency for p in providers if p.latency is not None]
     up = [p.uptime_1d for p in providers if p.uptime_1d is not None]
@@ -164,10 +232,10 @@ def _model_info(entry: ShortlistEntry, m: dict, endpoints: list[dict]) -> ModelI
         description=(m.get("description") or "")[:800],
         input_modalities=arch.get("input_modalities") or [],
         output_modalities=arch.get("output_modalities") or [],
-        context_length=m.get("context_length"),
+        context_length=context,
         max_output_tokens=(m.get("top_provider") or {}).get("max_completion_tokens"),
         knowledge_cutoff=m.get("knowledge_cutoff"),
-        pricing=_pricing(m.get("pricing")),
+        pricing=pricing,
         capabilities=Capabilities(
             tools="tools" in params,
             structured_outputs=bool(params & {"structured_outputs", "response_format"}),
@@ -184,7 +252,12 @@ def _model_info(entry: ShortlistEntry, m: dict, endpoints: list[dict]) -> ModelI
             providers=providers,
         ),
         strengths=list(entry.strengths),
-        weaknesses=list(entry.weaknesses),
+        weaknesses=[*entry.weaknesses, *(["Chosen providers are currently unavailable"] if entry.providers and endpoints
+                                          and not chosen else [])],
+        allowed_providers=list(entry.providers),
+        about=entry.about,
+        size=entry.size,
+        voices=[str(v) for v in (m.get("supported_voices") or [])[:200]],
     )
 
 
@@ -236,7 +309,7 @@ def _derive_strengths(models: list[ModelInfo]) -> None:
             w.append("Provider-side moderation")
         if m.speed.provider_count == 1:
             w.append("Single provider (no failover)")
-        if not math.isfinite(price):
+        if not math.isfinite(price) and m.kind == "chat":
             w.append("Dynamic pricing (depends on routed model)")
 
 
@@ -259,39 +332,53 @@ class CatalogService:
             log.warning("OpenRouter fetch failed for %s: %s", path, type(e).__name__)
             return None
 
+    async def _endpoints(self, model_id: str) -> list[dict]:
+        data = await self._get_json(f"/models/{model_id}/endpoints")
+        return ((data or {}).get("data") or {}).get("endpoints") or []
+
+    async def providers(self, model_id: str) -> list[ProviderStat]:
+        """Live stats for every provider of any OpenRouter model, cheapest first."""
+        model = next((m for m in (await self.get()).all if m.id == model_id), None)
+        if model is None:
+            return []
+        stats = [_provider_stat(ep, model_kind(model.output_modalities)) for ep in await self._endpoints(model_id)]
+        return sorted((p for p in stats if p.slug), key=lambda p: (
+            p.usd_per_audio_hour or 0, 3 * (p.input_per_mtok or 0) + (p.output_per_mtok or 0)))
+
     async def build(self) -> Catalog:
-        listing = await self._get_json("/models")
+        # The default listing has text models only, so ask for every type (and fall back to it if that fails).
+        listing = await self._get_json("/models?output_modalities=all") or await self._get_json("/models")
         if not listing or not listing.get("data"):
             raise RuntimeError("OpenRouter model list unavailable")
-        by_id = {m["id"]: m for m in listing["data"]}
+        by_id = {m["id"]: m for m in listing["data"] if not m.get("endpoints") or CALLABLE & set(m["endpoints"])}
         config: ShortlistConfig = self._load_config()
         entries = [e for e in config.models if e.id in by_id]
         sem = asyncio.Semaphore(8)
 
         async def endpoints(model_id: str) -> list[dict]:
             async with sem:
-                data = await self._get_json(f"/models/{model_id}/endpoints")
-            return ((data or {}).get("data") or {}).get("endpoints") or []
+                return await self._endpoints(model_id)
 
         eps = await asyncio.gather(*(endpoints(e.id) for e in entries))
         shortlist = [_model_info(e, by_id[e.id], ep) for e, ep in zip(entries, eps, strict=True)]
         _derive_strengths(shortlist)
 
-        all_models = [
-            CompactModel(
+        all_models = []
+        for m in by_id.values():
+            price = _pricing(m.get("pricing"), _kind(m))
+            all_models.append(CompactModel(
                 id=m["id"],
                 name=m.get("name", m["id"]),
                 input_modalities=(m.get("architecture") or {}).get("input_modalities") or [],
                 output_modalities=(m.get("architecture") or {}).get("output_modalities") or [],
                 context_length=m.get("context_length"),
-                input_per_mtok=_per_mtok((m.get("pricing") or {}).get("prompt")),
-                output_per_mtok=_per_mtok((m.get("pricing") or {}).get("completion")),
+                input_per_mtok=price.input_per_mtok,
+                output_per_mtok=price.output_per_mtok,
+                usd_per_audio_hour=price.usd_per_audio_hour,
                 tools="tools" in (m.get("supported_parameters") or []),
                 reasoning="reasoning" in (m.get("supported_parameters") or []) or bool(m.get("reasoning")),
                 created=int(m.get("created") or 0),
-            )
-            for m in listing["data"]
-        ]
+            ))
         ids = {m.id for m in shortlist}
         default = config.default_model if config.default_model in ids else (shortlist[0].id if shortlist else "")
         return Catalog(updated_at=time.time(), default_model=default, total_models=len(all_models),
